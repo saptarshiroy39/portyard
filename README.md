@@ -56,5 +56,5 @@
 ---
 
 <p align="center">
-  Made with 🔌 by <a href="https://hirishi.in">Saptarshi Roy</a>
+  Made with 🔌 by <a href="https://saptarshiroy.com">Saptarshi Roy</a>
 </p>

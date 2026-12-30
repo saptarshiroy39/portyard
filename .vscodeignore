@@ -2,6 +2,7 @@ tmp/**
 temp/**
 docs/**
 .vscode/**
+.github/**
 .vscode-test/**
 node_modules/**
 src/**

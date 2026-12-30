@@ -25,6 +25,28 @@ const BRAND_PORTS: Record<number, string> = {
   6379: "redis",
 };
 
+const BRAND_PATTERNS: [string[], string][] = [
+  [["vite"], "vite"],
+  [["react"], "react"],
+  [["vue"], "vue"],
+  [["angular"], "angular"],
+  [["node", "deno", "bun"], "node"],
+  [["django"], "django"],
+  [["fastapi"], "fastapi"],
+  [["uvicorn"], "uvicorn"],
+  [["flask"], "flask"],
+  [["python", "gunicorn"], "python"],
+  [["postgres", "pg_"], "postgres"],
+  [["mongo"], "mongodb"],
+  [["mysql", "mariadb"], "mysql"],
+  [["redis"], "redis"],
+  [["docker", "containerd"], "docker"],
+  [["java"], "java"],
+  [["php"], "php"],
+  [["sinatra"], "sinatra"],
+  [["ruby", "rails"], "ruby"],
+];
+
 function getBrandForPort(
   port: number,
   processName: string,
@@ -33,38 +55,21 @@ function getBrandForPort(
     return BRAND_PORTS[port];
   }
   const lowerProcess = processName.toLowerCase();
-  // Web & Frontend / JS Runtimes
-  if (lowerProcess.includes("vite")) return "vite";
-  if (lowerProcess.includes("react")) return "react";
-  if (lowerProcess.includes("vue")) return "vue";
-  if (lowerProcess.includes("angular")) return "angular";
-  if (lowerProcess.includes("node") || lowerProcess.includes("deno") || lowerProcess.includes("bun")) return "node";
-
-  // Python Frameworks & Runtimes
-  if (lowerProcess.includes("django")) return "django";
-  if (lowerProcess.includes("fastapi")) return "fastapi";
-  if (lowerProcess.includes("uvicorn")) return "uvicorn";
-  if (lowerProcess.includes("flask")) return "flask";
-  if (lowerProcess.includes("python") || lowerProcess.includes("gunicorn")) return "python";
-
-  // Databases
-  if (lowerProcess.includes("postgres") || lowerProcess.includes("pg_")) return "postgres";
-  if (lowerProcess.includes("mongo")) return "mongodb";
-  if (lowerProcess.includes("mysql") || lowerProcess.includes("mariadb")) return "mysql";
-  if (lowerProcess.includes("redis")) return "redis";
-
-  // Containers & Languages
-  if (lowerProcess.includes("docker") || lowerProcess.includes("containerd")) return "docker";
-  if (lowerProcess === "go" || lowerProcess === "go.exe") return "go";
-  if (lowerProcess.includes("java")) return "java";
-  if (lowerProcess.includes("php")) return "php";
-  if (lowerProcess.includes("sinatra")) return "sinatra";
-  if (lowerProcess.includes("ruby") || lowerProcess.includes("rails")) return "ruby";
-
+  if (lowerProcess === "go" || lowerProcess === "go.exe") {
+    return "go";
+  }
+  for (const [keywords, brand] of BRAND_PATTERNS) {
+    if (keywords.some((keyword) => lowerProcess.includes(keyword))) {
+      return brand;
+    }
+  }
   return undefined;
 }
 
-function getWindowsProcessMap(): Promise<Map<number, string>> {
+function getProcessMap(
+  cmd: string,
+  parseStdout: (stdout: string, map: Map<number, string>) => void,
+): Promise<Map<number, string>> {
   const now = Date.now();
   if (cachedProcessMap && now - lastCacheTime < CACHE_TTL_MS) {
     return Promise.resolve(cachedProcessMap);
@@ -72,19 +77,9 @@ function getWindowsProcessMap(): Promise<Map<number, string>> {
 
   return new Promise((resolve) => {
     const processMap = new Map<number, string>();
-    exec("tasklist /FO CSV /NH", (taskError, taskStdout) => {
-      if (!taskError && taskStdout) {
-        for (const line of taskStdout.split("\n")) {
-          const parts = line.split('","');
-          if (parts.length >= 2) {
-            const name = parts[0].replace(/"/g, "").trim();
-            const pidStr = parts[1].replace(/"/g, "").trim();
-            const pid = parseInt(pidStr, 10);
-            if (!isNaN(pid)) {
-              processMap.set(pid, name);
-            }
-          }
-        }
+    exec(cmd, (error, stdout) => {
+      if (!error && stdout) {
+        parseStdout(stdout, processMap);
       }
       cachedProcessMap = processMap;
       lastCacheTime = Date.now();
@@ -93,38 +88,48 @@ function getWindowsProcessMap(): Promise<Map<number, string>> {
   });
 }
 
-function getUnixProcessMap(): Promise<Map<number, string>> {
-  const now = Date.now();
-  if (cachedProcessMap && now - lastCacheTime < CACHE_TTL_MS) {
-    return Promise.resolve(cachedProcessMap);
-  }
+function addPortEntry(
+  portsMap: Map<string, ActivePort>,
+  address: string,
+  pid: number,
+  protocol: "TCP" | "UDP",
+  processName: string,
+): void {
+  const lastColonIndex = address.lastIndexOf(":");
+  if (lastColonIndex === -1) return;
 
-  return new Promise((resolve) => {
-    const processMap = new Map<number, string>();
-    exec("ps -eo pid,comm", (error, stdout) => {
-      if (!error && stdout) {
-        const lines = stdout.split("\n");
-        for (let i = 1; i < lines.length; i++) {
-          const trimmed = lines[i].trim();
-          if (!trimmed) continue;
-          const match = trimmed.match(/^(\d+)\s+(.+)$/);
-          if (match) {
-            const pid = parseInt(match[1], 10);
-            const name = match[2];
-            const shortName = name.substring(name.lastIndexOf("/") + 1);
-            processMap.set(pid, shortName);
-          }
-        }
-      }
-      cachedProcessMap = processMap;
-      lastCacheTime = Date.now();
-      resolve(processMap);
+  const port = parseInt(address.substring(lastColonIndex + 1), 10);
+  if (isNaN(port) || port === 0) return;
+
+  const key = `${protocol}-${port}`;
+  if (!portsMap.has(key)) {
+    portsMap.set(key, {
+      port,
+      pid,
+      processName,
+      protocol,
+      brand: getBrandForPort(port, processName),
+      ip: address.substring(0, lastColonIndex),
     });
-  });
+  }
 }
 
 async function discoverWindows(): Promise<ActivePort[]> {
-  const processMap = await getWindowsProcessMap();
+  const processMap = await getProcessMap(
+    "tasklist /FO CSV /NH",
+    (stdout, map) => {
+      for (const line of stdout.split("\n")) {
+        const parts = line.split('","');
+        if (parts.length >= 2) {
+          const name = parts[0].replace(/"/g, "").trim();
+          const pid = parseInt(parts[1].replace(/"/g, "").trim(), 10);
+          if (!isNaN(pid)) {
+            map.set(pid, name);
+          }
+        }
+      }
+    },
+  );
   return new Promise((resolve) => {
     exec("netstat -ano", (error, stdout) => {
       if (error || !stdout) {
@@ -139,35 +144,19 @@ async function discoverWindows(): Promise<ActivePort[]> {
         const tokens = trimmed.split(/\s+/);
         if (tokens.length >= 4) {
           const protocol = tokens[0] as "TCP" | "UDP";
-          const localAddress = tokens[1];
           const isTcp = protocol === "TCP";
           const state = isTcp ? tokens[3] : "LISTENING";
-          const pidStr = isTcp ? tokens[4] : tokens[3];
-          const pid = parseInt(pidStr, 10);
+          const pid = parseInt(isTcp ? tokens[4] : tokens[3], 10);
 
           if ((isTcp && state !== "LISTENING") || isNaN(pid)) continue;
 
-          const lastColonIndex = localAddress.lastIndexOf(":");
-          if (lastColonIndex === -1) continue;
-
-          const portStr = localAddress.substring(lastColonIndex + 1);
-          const port = parseInt(portStr, 10);
-          if (isNaN(port) || port === 0) continue;
-
-          const rawIp = localAddress.substring(0, lastColonIndex);
-          const processName = processMap.get(pid) || "Unknown";
-          const key = `${protocol}-${port}`;
-
-          if (!portsMap.has(key)) {
-            portsMap.set(key, {
-              port,
-              pid,
-              processName,
-              protocol,
-              brand: getBrandForPort(port, processName),
-              ip: rawIp,
-            });
-          }
+          addPortEntry(
+            portsMap,
+            tokens[1],
+            pid,
+            protocol,
+            processMap.get(pid) || "Unknown",
+          );
         }
       }
       resolve(Array.from(portsMap.values()).sort((a, b) => a.port - b.port));
@@ -176,7 +165,19 @@ async function discoverWindows(): Promise<ActivePort[]> {
 }
 
 async function discoverUnix(): Promise<ActivePort[]> {
-  const processMap = await getUnixProcessMap();
+  const processMap = await getProcessMap("ps -eo pid,comm", (stdout, map) => {
+    const lines = stdout.split("\n");
+    for (let i = 1; i < lines.length; i++) {
+      const trimmed = lines[i].trim();
+      if (!trimmed) continue;
+      const match = trimmed.match(/^(\d+)\s+(.+)$/);
+      if (match) {
+        const pid = parseInt(match[1], 10);
+        const name = match[2];
+        map.set(pid, name.substring(name.lastIndexOf("/") + 1));
+      }
+    }
+  });
   return new Promise((resolve) => {
     exec("lsof -iTCP -sTCP:LISTEN -P -n", (error, stdout) => {
       if (error || !stdout) {
@@ -192,31 +193,15 @@ async function discoverUnix(): Promise<ActivePort[]> {
         const tokens = trimmed.split(/\s+/);
         if (tokens.length >= 9) {
           const pid = parseInt(tokens[1], 10);
-          const name = tokens[8];
-
           if (isNaN(pid)) continue;
 
-          const lastColonIndex = name.lastIndexOf(":");
-          if (lastColonIndex === -1) continue;
-
-          const portStr = name.substring(lastColonIndex + 1);
-          const port = parseInt(portStr, 10);
-          if (isNaN(port) || port === 0) continue;
-
-          const rawIp = name.substring(0, lastColonIndex);
-          const processName = processMap.get(pid) || tokens[0];
-          const key = `TCP-${port}`;
-
-          if (!portsMap.has(key)) {
-            portsMap.set(key, {
-              port,
-              pid,
-              processName,
-              protocol: "TCP",
-              brand: getBrandForPort(port, processName),
-              ip: rawIp,
-            });
-          }
+          addPortEntry(
+            portsMap,
+            tokens[8],
+            pid,
+            "TCP",
+            processMap.get(pid) || tokens[0],
+          );
         }
       }
       resolve(Array.from(portsMap.values()).sort((a, b) => a.port - b.port));
@@ -250,31 +235,35 @@ export function killProcess(pid: number): Promise<void> {
   });
 }
 
+const SYSTEM_PROCESSES = new Set([
+  "system",
+  "svchost.exe",
+  "lsass.exe",
+  "spoolsv.exe",
+  "services.exe",
+  "wininit.exe",
+  "jhi_service.exe",
+  "ss_conn_service.exe",
+  "ss_conn_service2.exe",
+  "alg.exe",
+  "smss.exe",
+  "csrss.exe",
+  "searchhost.exe",
+  "startmenuexperiencehost.exe",
+  "dashost.exe",
+  "fontdrvhost.exe",
+  "code.exe",
+  "code",
+]);
+
+const SYSTEM_PORTS = new Set([135, 137, 138, 139, 445]);
+
 export function isSystemPort(port: number, processName: string): boolean {
-  const lowerProcess = processName.toLowerCase();
-  const systemProcesses = [
-    "system",
-    "svchost.exe",
-    "lsass.exe",
-    "spoolsv.exe",
-    "services.exe",
-    "wininit.exe",
-    "jhi_service.exe",
-    "ss_conn_service.exe",
-    "ss_conn_service2.exe",
-    "alg.exe",
-    "smss.exe",
-    "csrss.exe",
-    "searchhost.exe",
-    "startmenuexperiencehost.exe",
-    "dashost.exe",
-    "fontdrvhost.exe",
-    "code.exe",
-    "code",
-  ];
-  if (systemProcesses.includes(lowerProcess)) return true;
-  if ([135, 137, 138, 139, 445].includes(port)) return true;
-  return port >= 49152;
+  return (
+    SYSTEM_PROCESSES.has(processName.toLowerCase()) ||
+    SYSTEM_PORTS.has(port) ||
+    port >= 49152
+  );
 }
 
 export function matchesSearch(
@@ -282,9 +271,9 @@ export function matchesSearch(
   query: string,
   tunnelUrl?: string,
 ): boolean {
-  if (!query) return true;
-  const rawTokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (rawTokens.length === 0) return true;
+  const trimmed = query?.trim().toLowerCase();
+  if (!trimmed) return true;
+  const rawTokens = trimmed.split(/\s+/);
 
   const tokens =
     rawTokens.length > 1

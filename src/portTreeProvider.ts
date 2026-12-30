@@ -93,9 +93,7 @@ export class ActivePortsProvider implements vscode.TreeDataProvider<PortTreeItem
           ),
         );
       }
-      if (this.onDidUpdatePorts) {
-        this.onDidUpdatePorts(ports);
-      }
+      this.onDidUpdatePorts?.(ports);
       return ports.map(
         (port) => new PortTreeItem(port, this.getTunnelInfo?.(port.port)),
       );

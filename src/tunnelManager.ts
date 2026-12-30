@@ -17,9 +17,7 @@ export function closeActiveTunnel(port: number, portsProvider?: ActivePortsProvi
     try {
       tunnel.process.kill("SIGKILL");
     } catch {}
-    if (portsProvider) {
-      portsProvider.refresh();
-    }
+    portsProvider?.refresh();
   }
 }
 

@@ -32,8 +32,5 @@ export function getBrandColor(brand: string | undefined): string {
 }
 
 export function getBrandIcon(isShared: boolean): string {
-  if (isShared) {
-    return "broadcast";
-  }
-  return "plug";
+  return isShared ? "broadcast" : "plug";
 }

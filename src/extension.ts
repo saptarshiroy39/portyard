@@ -83,9 +83,7 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     treeView,
     visibilitySubscription,
-    new vscode.Disposable(() => {
-      stopPolling();
-    }),
+    new vscode.Disposable(stopPolling),
   );
 
   const searchCommand = vscode.commands.registerCommand(
@@ -116,30 +114,24 @@ export function activate(context: vscode.ExtensionContext) {
     },
   );
 
+  const setShowSystemPorts = (show: boolean) => {
+    portsProvider.showSystemPorts = show;
+    vscode.commands.executeCommand(
+      "setContext",
+      "portyard:showSystemPorts",
+      show,
+    );
+    portsProvider.refresh();
+  };
+
   const showSystemCommand = vscode.commands.registerCommand(
     "portyard.showSystem",
-    () => {
-      portsProvider.showSystemPorts = true;
-      vscode.commands.executeCommand(
-        "setContext",
-        "portyard:showSystemPorts",
-        true,
-      );
-      portsProvider.refresh();
-    },
+    () => setShowSystemPorts(true),
   );
 
   const hideSystemCommand = vscode.commands.registerCommand(
     "portyard.hideSystem",
-    () => {
-      portsProvider.showSystemPorts = false;
-      vscode.commands.executeCommand(
-        "setContext",
-        "portyard:showSystemPorts",
-        false,
-      );
-      portsProvider.refresh();
-    },
+    () => setShowSystemPorts(false),
   );
 
   const killCommand = vscode.commands.registerCommand(

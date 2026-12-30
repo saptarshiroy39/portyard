@@ -2,13 +2,16 @@
   "name": "portyard",
   "displayName": "Portyard",
   "description": "Cross-platform local port discovery and process management.",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "publisher": "saptarshiroy39",
   "license": "MIT",
-  "homepage": "https://hirishi.in",
+  "homepage": "https://saptarshiroy.com",
   "repository": {
     "type": "git",
-    "url": "https://github.com/saptarshiroy39/Portyard.git"
+    "url": "https://github.com/saptarshiroy39/portyard.git"
+  },
+  "sponsor": {
+    "url": "https://github.com/sponsors/saptarshiroy39"
   },
   "icon": "images/logo.png",
   "engines": {
